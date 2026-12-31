@@ -30,7 +30,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'release')
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -81,9 +81,10 @@ jobs:
 
       - name: Build the index
         run: |
-          # dpkg-deb reads the control fields; macOS has no dpkg.
-          brew install dpkg
-          pip3 install --break-system-packages python-debian
+          # dpkg-deb is on the Ubuntu runner; python-debian parses the control
+          # stanzas and zstd is optional for Packages.zst.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-debian zstd
           python3 tools/make_index.py \
             --project githubsafarifix \
             --tag "${{ steps.tag.outputs.value }}" \
