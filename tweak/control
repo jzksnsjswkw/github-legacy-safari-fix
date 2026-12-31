@@ -1,6 +1,6 @@
 Package: com.qn.githubsafarifix
 Name: GitHubSafariFix
-Version: 1.0.1
+Version: 1.0.2
 Architecture: iphoneos-arm
 Description: Fixes the "Looks like something went wrong!" error when visiting GitHub on older iOS due to missing JavaScript. Thanks @PoomSmart for making Polyfills
 Maintainer: Qn <qnblackcat@gmail.com>
