@@ -10,10 +10,6 @@ GitHubSafariFix_FILES = Tweak.xm
 GitHubSafariFix_FRAMEWORKS = UIKit WebKit
 GitHubSafariFix_CFLAGS = -fobjc-arc
 
-ifeq ($(GITHUBSAFARIFIX_DEBUG),1)
-GitHubSafariFix_CFLAGS += -DGHFIX_DEBUG=1
-endif
-
 include $(THEOS_MAKE_PATH)/tweak.mk
 
 # arm64e __objc_data auth-rebase fixups.

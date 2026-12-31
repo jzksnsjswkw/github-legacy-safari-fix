@@ -2,10 +2,6 @@
 case "$1" in
 	remove|purge)
 		killall MobileSafari SafariViewService 2>/dev/null
-		# Only touch the known debug-log paths; a recursive find over /var/mobile
-		# can take minutes on a real device and makes the uninstall look stuck.
-		rm -f /var/mobile/Containers/Data/Application/*/tmp/GitHubSafariFix.log \
-		      /rootfs/var/mobile/Containers/Data/Application/*/tmp/GitHubSafariFix.log 2>/dev/null
 		;;
 esac
 exit 0
