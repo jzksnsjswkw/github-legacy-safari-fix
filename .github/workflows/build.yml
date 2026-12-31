@@ -20,6 +20,8 @@ on:
     paths:
       - "tweak/**"
       - ".github/workflows/build.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -27,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   tweak:
@@ -167,3 +169,14 @@ jobs:
           name: GitHubSafariFix-debs
           path: dist/*.deb
           if-no-files-found: error
+
+      - name: Upload release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ github.workspace }}/dist/*.deb
+            ${{ github.workspace }}/github-legacy-safari-fix.user.js
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,105 @@
+name: Repository
+
+# Builds the Sileo/Cydia source entry from a release's debs and publishes it to
+# jzksnsjswkw/repo's gh-pages branch. Follows the shared repo setup used by
+# Pusher-rootless: the index builder, source icons, depictions and landing
+# template live in jzksnsjswkw/repo under `tools/`, and publishing carries
+# forward the stanzas of every other project already in the live index.
+#
+# Triggered by the build workflow completing, not by the release itself: both
+# workflows listening to `release: published` would race and the index would ask
+# for debs before they were uploaded.
+on:
+  workflow_run:
+    workflows: [build-tweak]
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to index (e.g. v1.0.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    # Only deploy for a successful release build, or for a manual run.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'release')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolve the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag || github.event.workflow_run.head_branch }}"
+          if [ -z "$TAG" ] || ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "note: no valid tag from event, falling back to latest release" >&2
+            TAG=$(gh release view --json tagName --jq .tagName)
+          fi
+          echo "value=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the release's debs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p staged
+          gh release download "${{ steps.tag.outputs.value }}" \
+            --pattern '*.deb' --dir staged
+          ls -la staged
+
+      - name: Fetch the shared index builder
+        # Shared by every project publishing into this source so the
+        # carry-forward rule cannot drift between copies.
+        run: |
+          mkdir -p tools
+          curl -fsSL --retry 3 --max-time 60 \
+            "https://github.com/jzksnsjswkw/repo/archive/refs/heads/tools.tar.gz" \
+            -o tools.tar.gz
+          tar -xzf tools.tar.gz --strip-components=2 -C tools repo-tools/tools
+          ls -la tools
+
+      - name: Fetch the live index
+        # The carry-forward reads this: gh-pages is shared with the other
+        # projects, and an index built only from this release's debs would
+        # delete their rows. A missing file is fine for the first publish.
+        run: |
+          mkdir -p previous
+          curl -fsSL --retry 3 --max-time 60 \
+            "https://jzksnsjswkw.github.io/repo/Packages" \
+            -o previous/Packages || echo "note: no live index to carry forward"
+          if [ -f previous/Packages ]; then
+            echo "carrying $(grep -c '^Package:' previous/Packages) stanza(s)"
+          fi
+
+      - name: Build the index
+        run: |
+          # dpkg-deb reads the control fields; macOS has no dpkg.
+          brew install dpkg
+          pip3 install --break-system-packages python-debian
+          python3 tools/make_index.py \
+            --project githubsafarifix \
+            --tag "${{ steps.tag.outputs.value }}" \
+            --out repo \
+            --previous previous/Packages \
+            --debs staged/*.deb
+          ls -la repo/debs 2>/dev/null || true
+
+      - name: Publish to Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          # The source lives in jzksnsjswkw/repo, which is what
+          # https://jzksnsjswkw.github.io/repo/ serves.
+          deploy_key: ${{ secrets.REPO_DEPLOY_KEY }}
+          external_repository: jzksnsjswkw/repo
+          publish_dir: ./repo
+          publish_branch: gh-pages
+          destination_dir: .
+          keep_files: false

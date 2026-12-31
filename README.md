@@ -79,6 +79,14 @@ GitHub Actions workflow 会在 Linux 上交叉编译所有 scheme，并处理 iO
 Download the `.deb` files from the workflow run artifacts.  
 可以从 workflow 运行产物中下载 `.deb` 安装包。
 
+## APT source / 软件源
+
+The tweak is also published to the shared Sileo/Cydia source: `https://jzksnsjswkw.github.io/repo/`  
+该插件也会发布到共用的 Sileo/Cydia 软件源：`https://jzksnsjswkw.github.io/repo/`
+
+Publishing is automatic: a published release builds all three schemes and uploads the debs, then the `Repository` workflow rebuilds the shared index and deploys it to GitHub Pages while carrying other projects forward.  
+发布是自动的：发布 Release 后会构建三个 scheme 并上传 deb，随后 `Repository` workflow 会重建共享索引并部署到 GitHub Pages，同时保留其他项目的条目。
+
 ## Compatibility / 兼容性
 
 - Target: iOS 16 Safari / WebKit (tested on iOS 16.5), via Tampermonkey.  
