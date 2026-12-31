@@ -1,0 +1,169 @@
+name: build-tweak
+
+# Cross-compile the Theos tweak on Linux, like the ioscopy workflow:
+# the roothide Theos fork plus the Linux iOS toolchain ship clang, lipo,
+# ldid and vtool, so no macOS runner or Xcode is needed.
+#
+# Three packages are built: rootful (/), rootless (/var/jb) and roothide.
+# Every package carries both arm64 and arm64e slices. The arm64e slice is
+# checked for leftover __objc_data auth-rebase chained fixups; iOS 15 and
+# below cannot handle them, so the build rewrites them to plain rebases and
+# re-signs the dylib before packaging.
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "tweak/**"
+      - ".github/workflows/build.yml"
+  pull_request:
+    paths:
+      - "tweak/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: build-tweak-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tweak:
+    name: tweak (all schemes)
+    # Pinned, not ubuntu-latest: 24.04 renamed libxml2, which Theos asks for.
+    # 22.04 is the LTS the Theos installer is written against.
+    runs-on: ubuntu-22.04
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install dependencies
+        run: |
+          sudo apt-get update -qq
+          # build-essential/libxml2: what Theos needs to build its tools.
+          # fakeroot, rsync, xz-utils: staging and deb packing.
+          # libtinfo6: the prebuilt clang in the iOS toolchain links against it.
+          # libplist-utils: Theos converts XML plists to binary with plistutil.
+          # The toolchain ships one linked against a newer libplist than Ubuntu
+          # has, so take the distro package instead.
+          sudo apt-get install -y --no-install-recommends \
+            build-essential fakeroot rsync curl perl zip git python3 \
+            libxml2 xz-utils libtinfo6 libplist-utils
+
+      - name: cache theos
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.THEOS }}
+          key: theos-roothide-${{ runner.os }}-${{ runner.arch }}-v2
+
+      - name: install theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          # The roothide fork keeps rootful and rootless working, and is the
+          # only one that has the roothide package scheme.
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS"
+          test -x "$THEOS/bin/nic.pl" || { echo "::error::theos clone failed"; exit 1; }
+
+          # The Linux iOS cross toolchain: clang, ld, lipo, ldid, vtool.
+          ARCH=$(uname -m)
+          curl -fsSL "https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-$ARCH.tar.xz" \
+            | tar -xJ -C "$THEOS/toolchain/"
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang" || { echo "::error::toolchain missing"; exit 1; }
+
+          # Pinned SDK release so the build cannot drift with SDK updates.
+          curl -fsSL https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz \
+            | tar -xJ -C "$THEOS/sdks/"
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk" || { echo "::error::sdk missing"; exit 1; }
+          ls "$THEOS/sdks/"
+
+      - name: build and verify every scheme
+        working-directory: tweak
+        run: |
+          set -euo pipefail
+          export PATH="$THEOS/toolchain/linux/iphone/bin:$THEOS/bin:$PATH"
+          # The toolchain's plistutil links a libplist Ubuntu does not have;
+          # the distro package is the one that works.
+          rm -f "$THEOS/toolchain/linux/iphone/bin/plistutil"
+
+          version=$(awk '/^Version:/ {print $2; exit}' control)
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+
+          for scheme in rootful rootless roothide; do
+            echo "=== $scheme ==="
+            # The scheme decides the install prefix and the linked libraries,
+            # but objects keep the same names: always clean between schemes.
+            make clean >/dev/null 2>&1 || true
+            rm -rf packages
+
+            if [ "$scheme" = "rootful" ]; then
+              make package FINALPACKAGE=1
+            else
+              make package THEOS_PACKAGE_SCHEME="$scheme" FINALPACKAGE=1
+            fi
+
+            deb=$(ls -t packages/*.deb | head -1)
+            echo "package: $deb"
+
+            arch=$(dpkg-deb -f "$deb" Architecture)
+            echo "architecture: $arch"
+            case "$scheme" in
+              rootful)  want_arch=iphoneos-arm ;;
+              rootless) want_arch=iphoneos-arm64 ;;
+              roothide) want_arch=iphoneos-arm64e ;;
+            esac
+            [ "$arch" = "$want_arch" ] || \
+              { echo "::error::$scheme: expected $want_arch, got $arch"; exit 1; }
+
+            depends=$(dpkg-deb -f "$deb" Depends)
+            echo "depends: $depends"
+
+            tmp=$(mktemp -d)
+            dpkg-deb -x "$deb" "$tmp"
+            trap 'rm -rf "$tmp"' EXIT
+
+            hook=$(find "$tmp" -name GitHubSafariFix.dylib -print -quit)
+            [ -n "$hook" ] || { echo "::error::$scheme: GitHubSafariFix.dylib not found"; exit 1; }
+            ls -l "$hook"
+
+            got_archs=$(lipo -archs "$hook")
+            echo "tweak architectures: $got_archs"
+            for want_arch_slice in arm64 arm64e; do
+              case " $got_archs " in
+                *" $want_arch_slice "*) ;;
+                *) echo "::error::$scheme: missing $want_arch_slice slice ($got_archs)"; exit 1 ;;
+              esac
+            done
+
+            got64=$(vtool -show-build -arch arm64 "$hook" 2>/dev/null | awk '/minos/ {print $2; exit}')
+            got64e=$(vtool -show-build -arch arm64e "$hook" 2>/dev/null | awk '/minos/ {print $2; exit}')
+            echo "tweak minos: arm64=${got64:-none} arm64e=${got64e:-none}"
+            [ "$got64" = "15.0" ] || { echo "::error::$scheme: arm64 minos expected 15.0, got ${got64:-none}"; exit 1; }
+            [ "$got64e" = "15.0" ] || { echo "::error::$scheme: arm64e minos expected 15.0, got ${got64e:-none}"; exit 1; }
+
+            # iOS 15 and below cannot handle arm64e __objc_data auth-rebase
+            # chained fixups. The Makefile rewrites and re-signs them during
+            # staging; make sure none slipped into the final package.
+            python3 packaging/patch_arm64e_fixups.py --check "$hook"
+
+            plist=$(find "$tmp" -name GitHubSafariFix.plist -print -quit)
+            [ -n "$plist" ] || { echo "::error::$scheme: GitHubSafariFix.plist not found"; exit 1; }
+
+            out="$GITHUB_WORKSPACE/dist/GitHubSafariFix-${version}-ios-${scheme}.deb"
+            cp "$deb" "$out"
+            echo "artifact: $out"
+            rm -rf "$tmp"
+            trap - EXIT
+          done
+
+          ls -l "$GITHUB_WORKSPACE/dist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GitHubSafariFix-debs
+          path: dist/*.deb
+          if-no-files-found: error

@@ -1,0 +1,11 @@
+#!/bin/sh
+case "$1" in
+	remove|purge)
+		killall MobileSafari SafariViewService 2>/dev/null
+		# /rootfs is the real system path on roothide
+		for root in /var/mobile /rootfs/var/mobile; do
+			[ -d "$root" ] && find "$root/" -name GitHubSafariFix.log -type f -delete 2>/dev/null
+		done
+		;;
+esac
+exit 0

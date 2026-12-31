@@ -65,6 +65,20 @@ Without it Safari 16.5 throws a `SyntaxError` and GitHub falls back to its 500 e
 Tampermonkey handles `document-start` injection and `@grant none` page-context execution automatically, so no extra setup is needed.  
 Tampermonkey 会自动处理 `document-start` 注入以及 `@grant none` 的页面上下文执行，因此不需要额外配置。
 
+## Jailbreak tweak / 越狱插件
+
+The same JavaScript polyfills are also packaged as a Theos jailbreak tweak in `tweak/`.  
+同样的 JavaScript polyfill 也以 Theos 越狱插件的形式放在 `tweak/` 目录中。
+
+It supports rootful, rootless and roothide packages with both arm64 and arm64e slices.  
+支持 rootful、rootless 和 roothide 三种包，均包含 arm64 与 arm64e 架构。
+
+The GitHub Actions workflow cross-compiles all schemes on Linux and applies the arm64e `__objc_data` pointer fixup required on iOS 15 and below.  
+GitHub Actions workflow 会在 Linux 上交叉编译所有 scheme，并处理 iOS 15 及以下所需的 arm64e `__objc_data` 指针补丁。
+
+Download the `.deb` files from the workflow run artifacts.  
+可以从 workflow 运行产物中下载 `.deb` 安装包。
+
 ## Compatibility / 兼容性
 
 - Target: iOS 16 Safari / WebKit (tested on iOS 16.5), via Tampermonkey.  
