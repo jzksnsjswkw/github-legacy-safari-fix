@@ -1,6 +1,6 @@
 # GitHub Legacy Safari Fix (iOS 16)
 
-Userscript / Alook script that fixes the GitHub error page:
+Tampermonkey userscript that fixes the GitHub error page:
 
 > **Looks like something went wrong!**
 
@@ -8,7 +8,7 @@ on iOS 16 Safari (and other WebKit browsers missing newer Web APIs).
 
 ## What it fixes
 
-GitHub's newer frontend uses several modern JavaScript and Web APIs that are not available on iOS 16.5 Safari. This script polyfills them at `document-start`:
+GitHub's newer frontend uses several modern JavaScript and Web APIs that are not available on iOS 16.5 Safari. This userscript polyfills them at `document-start`:
 
 - `Promise.withResolvers`
 - `URL.canParse` / `URL.parse`
@@ -21,26 +21,32 @@ GitHub's newer frontend uses several modern JavaScript and Web APIs that are not
 
 The Popover polyfill is important because GitHub's Primer React tooltip code calls `element.matches(':popover-open')`; without it Safari 16.5 throws a `SyntaxError` and GitHub falls back to its 500 error page.
 
-## Install in Alook
+## Install with Tampermonkey
 
-1. Open Alook's userscript / custom script manager.
-2. Import `github-legacy-safari-fix.user.js` or paste its contents as a new script.
-3. Make sure the match patterns are:
+1. Install the [Tampermonkey](https://www.tampermonkey.net/) extension for your browser.
+2. Open the Tampermonkey dashboard and create a new script, or open the raw script URL and let Tampermonkey install it:
 
    ```text
-   https://github.com/*
-   https://*.github.com/*
+   https://raw.githubusercontent.com/jzksnsjswkw/github-legacy-safari-fix/main/github-legacy-safari-fix.user.js
    ```
 
-4. Set injection timing to **document-start** (or the closest equivalent: run before page scripts).
-5. Refresh GitHub.
+3. Confirm the script is enabled. Its metadata already sets:
 
-If Alook does not parse `==UserScript==` metadata, paste the script body directly; metadata lines are comments, but the script must still run at document-start in the page context.
+   ```text
+   @match  https://github.com/*
+   @match  https://*.github.com/*
+   @run-at document-start
+   @grant  none
+   ```
+
+4. Refresh GitHub.
+
+Tampermonkey handles `document-start` injection and `@grant none` page-context execution automatically, so no extra setup is needed.
 
 ## Compatibility
 
-- Target: iOS 16 Safari / WebKit (tested on iOS 16.5).
-- Should also work in other userscript managers supporting `@run-at document-start`.
+- Target: iOS 16 Safari / WebKit (tested on iOS 16.5), via Tampermonkey.
+- Should also work in other Tampermonkey-compatible userscript managers.
 
 ## Credits
 
